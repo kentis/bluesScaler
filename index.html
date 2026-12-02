@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blues Brothers Chase — Play the Blues to Drive</title>
+<style>
+  * { box-sizing: border-box; margin:0; padding:0; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#0a0a12; color:#eee; font-family:'Courier New',monospace; }
+  canvas { display:block; }
+  #overlay { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:rgba(5,5,15,0.92); z-index:10; text-align:center; padding:20px; }
+  #overlay h1 { font-size:42px; color:#4af; text-shadow:0 0 20px #4af; margin-bottom:10px; }
+  #overlay p { max-width:720px; line-height:1.5; margin:8px 0; color:#ccc; }
+  #overlay button { margin:8px; padding:12px 24px; font-size:18px; background:#4af; color:#000; border:none; border-radius:8px; cursor:pointer; font-family:inherit; font-weight:bold; }
+  #overlay button:hover { background:#7cf; }
+  #overlay .small { font-size:13px; color:#888; margin-top:16px; }
+  #overlay .tagline { font-size:13px; color:#888; }
+  #overlay a.howto { margin:10px 0 2px; color:#7cf; font-size:14px; text-decoration:underline; }
+  #overlay a.howto:hover { color:#fff; }
+  #hud { position:fixed; top:10px; left:10px; right:10px; display:flex; justify-content:space-between; pointer-events:none; z-index:5; font-size:14px; text-shadow:0 0 4px #000; }
+  #hud .box { background:rgba(0,0,0,0.5); padding:6px 10px; border-radius:6px; }
+  #msg { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); font-size:48px; font-weight:bold; color:#ff0; text-shadow:0 0 20px #f80; pointer-events:none; z-index:6; opacity:0; transition:opacity .3s; }
+  #msg.show { opacity:1; }
+  #scaleInfo { position:fixed; bottom:130px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.6); padding:6px 14px; border-radius:8px; font-size:13px; z-index:5; pointer-events:none; text-align:center; }
+  #detected { position:fixed; top:60px; left:50%; transform:translateX(-50%); font-size:20px; color:#7f7; text-shadow:0 0 8px #0f0; pointer-events:none; z-index:5; }
+  #settings { display:flex; gap:22px; margin:16px 0 6px; flex-wrap:wrap; justify-content:center; align-items:flex-start; }
+  #settings label { font-size:13px; color:#bbb; display:flex; flex-direction:column; align-items:center; gap:6px; }
+  #settings input[type=range]{ width:190px; accent-color:#4af; }
+  #settings select { background:#112; color:#eee; border:1px solid #4af; border-radius:6px; padding:7px 10px; font-family:inherit; font-size:14px; cursor:pointer; }
+  #settings b { color:#4af; }
+  #settings .setting { font-size:13px; color:#bbb; display:flex; flex-direction:column; align-items:center; gap:6px; }
+  #settings .setting .small { font-size:10px; color:#777; }
+  #keyChoices { display:grid; grid-template-columns:repeat(6,auto); gap:5px 7px; justify-content:center; }
+  #keyChoices label { flex-direction:row; align-items:center; gap:4px; font-size:12px; color:#9cf; background:rgba(80,170,255,0.08); border:1px solid rgba(80,170,255,0.3); border-radius:5px; padding:3px 7px; cursor:pointer; }
+  #keyChoices label:hover { background:rgba(80,170,255,0.18); }
+  #keyChoices input { accent-color:#4af; cursor:pointer; }
+  #restartBtn { display:none; position:fixed; bottom:118px; left:50%; transform:translateX(-50%); z-index:8; padding:10px 24px; font-size:16px; background:#4af; color:#000; border:none; border-radius:8px; cursor:pointer; font-family:inherit; font-weight:bold; }
+  #restartBtn:hover { background:#7cf; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <div class="box">Speed: <span id="speed">0</span></div>
+  <div class="box">Key: <span id="key">C</span> | Chord: <span id="chord">-</span> · Bar <span id="bar">-</span>/12 · R<span id="round">1</span></div>
+  <div class="box">Score: <span id="score">0</span></div>
+  <div class="box">Combo: <span id="combo">0</span></div>
+  <div class="box">Distance: <span id="dist">0</span>m</div>
+  <div class="box">Tempo: <span id="tempo">132</span>♩</div>
+  <div class="box">Steer: <span id="steer">—</span></div>
+</div>
+<div id="detected">Listening…</div>
+<div id="scaleInfo">Scale: -</div>
+<div id="msg"></div>
+<button id="restartBtn">↻ Play again</button>
+<div id="overlay">
+  <h1>BLUES BROTHERS CHASE</h1>
+  <p>Play the blues to drive the getaway car. Only notes from the <b>current scale</b> move you — high notes drift right, low notes drift left. Land licks, dodge traffic, and don't get busted.</p>
+  <p class="tagline">Endless 12-bar blues · key changes at the top of each chorus · tempo climbs every 4 rounds.</p>
+  <div id="settings">
+    <label>Starting tempo: <b><span id="tempoVal">132</span> BPM</b>
+      <input id="tempoRange" type="range" min="80" max="170" value="132" step="2">
+    </label>
+    <label>Backing band
+      <select id="backingSel">
+        <option value="full" selected>Full Band (bass + chords + drums)</option>
+        <option value="boogie">Boogie Bass</option>
+        <option value="chords">Shuffle Chords</option>
+        <option value="off">No backing (your instrument only)</option>
+      </select>
+    </label>
+    <label>12-bar progression
+      <select id="progSel">
+        <option value="rotate" selected>Round-robin (chosen keys)</option>
+        <option value="0">C blues</option>
+        <option value="1">F blues</option>
+        <option value="2">Bb blues</option>
+        <option value="3">Eb blues</option>
+        <option value="4">Ab blues</option>
+        <option value="5">Db blues</option>
+        <option value="6">F# blues</option>
+        <option value="7">B blues</option>
+        <option value="8">E blues</option>
+        <option value="9">A blues</option>
+        <option value="10">D blues</option>
+        <option value="11">G blues</option>
+      </select>
+    </label>
+    <div class="setting">
+      <span>Round-robin keys <span class="small">(top of next chorus)</span></span>
+      <div id="keyChoices">
+        <label><input type="checkbox" id="rotKey0" checked> C</label>
+        <label><input type="checkbox" id="rotKey1" checked> F</label>
+        <label><input type="checkbox" id="rotKey2" checked> Bb</label>
+        <label><input type="checkbox" id="rotKey3" checked> Eb</label>
+        <label><input type="checkbox" id="rotKey4" checked> Ab</label>
+        <label><input type="checkbox" id="rotKey5" checked> Db</label>
+        <label><input type="checkbox" id="rotKey6"> F#</label>
+        <label><input type="checkbox" id="rotKey7"> B</label>
+        <label><input type="checkbox" id="rotKey8"> E</label>
+        <label><input type="checkbox" id="rotKey9"> A</label>
+        <label><input type="checkbox" id="rotKey10"> D</label>
+        <label><input type="checkbox" id="rotKey11"> G</label>
+      </div>
+    </div>
+  </div>
+  <button id="btnMic">Start with Microphone</button>
+  <button id="btnKb">Start with Keyboard Only</button>
+  <a class="howto" href="howto.html" target="_blank" rel="noopener">📖 How to play &amp; full rules</a>
+  <div class="small">Microphone access required for instrument mode. Allow when prompted.</div>
+</div>
+<script>
+// ---------- Audio context & helpers ----------
+let audioCtx = null;
+function initAudio(){ if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)(); if(audioCtx.state==='suspended') audioCtx.resume(); }
+
+function playNote(midi, dur=0.22, type='triangle', gain=0.18){
+  if(!audioCtx) return;
+  const freq = 440*Math.pow(2,(midi-69)/12);
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = type; osc.frequency.value = freq;
+  osc.connect(g); g.connect(audioCtx.destination);
+  const t = audioCtx.currentTime;
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(gain,t+0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  osc.start(t); osc.stop(t+dur+0.05);
+}
+function playChord(midis, dur=1.8){
+  if(!audioCtx) return;
+  midis.forEach((m,i)=>{
+    const freq=440*Math.pow(2,(m-69)/12);
+    const osc=audioCtx.createOscillator();
+    const g=audioCtx.createGain();
+    osc.type='sine'; osc.frequency.value=freq;
+    osc.connect(g); g.connect(audioCtx.destination);
+    const t=audioCtx.currentTime;
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(0.06,t+0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    osc.start(t); osc.stop(t+dur+0.1);
+  });
+}
+function playWrong(){ if(!audioCtx) return; const o=audioCtx.createOscillator(); const g=audioCtx.createGain(); o.type='square'; o.frequency.value=120; o.connect(g); g.connect(audioCtx.destination); const t=audioCtx.currentTime; g.gain.setValueAtTime(0.12,t); g.gain.exponentialRampToValueAtTime(0.0001,t+0.15); o.start(t); o.stop(t+0.2); }
+function playLick(){ if(!audioCtx) return; [0,4,7,12].forEach((off,i)=>{ setTimeout(()=>playNote(72+off,0.12,'sawtooth',0.15), i*90); }); }
+
+// ---- backing band instruments ----
+function midiToFreq(m){ return 440*Math.pow(2,(m-69)/12); }
+let noiseBuf=null;
+function getNoise(){
+  if(!noiseBuf){
+    noiseBuf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate*0.5), audioCtx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  }
+  return noiseBuf;
+}
+function playBass(midi, dur=0.3, gain=0.14){
+  if(!audioCtx) return;
+  const o=audioCtx.createOscillator(), g=audioCtx.createGain(), f=audioCtx.createBiquadFilter();
+  o.type='triangle'; o.frequency.value=midiToFreq(midi);
+  f.type='lowpass'; f.frequency.value=650;
+  o.connect(f); f.connect(g); g.connect(audioCtx.destination);
+  const t=audioCtx.currentTime;
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(gain,t+0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.start(t); o.stop(t+dur+0.04);
+}
+function playHat(gain=0.022){
+  if(!audioCtx) return;
+  const src=audioCtx.createBufferSource(); src.buffer=getNoise();
+  const f=audioCtx.createBiquadFilter(); f.type='highpass'; f.frequency.value=7500;
+  const g=audioCtx.createGain();
+  src.connect(f); f.connect(g); g.connect(audioCtx.destination);
+  const t=audioCtx.currentTime;
+  g.gain.setValueAtTime(gain,t);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
+  src.start(t); src.stop(t+0.06);
+}
+function playSnare(gain=0.05){
+  if(!audioCtx) return;
+  const src=audioCtx.createBufferSource(); src.buffer=getNoise();
+  const f=audioCtx.createBiquadFilter(); f.type='bandpass'; f.frequency.value=1800; f.Q.value=0.8;
+  const g=audioCtx.createGain();
+  src.connect(f); f.connect(g); g.connect(audioCtx.destination);
+  const t=audioCtx.currentTime;
+  g.gain.setValueAtTime(gain,t);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.16);
+  src.start(t); src.stop(t+0.17);
+}
+function stabChord(chord, dur=0.16, gain=0.055){
+  if(!audioCtx) return;
+  chordToneMidis(chord).forEach(m=>{
+    const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+    o.type='square'; o.frequency.value=midiToFreq(m);
+    o.connect(g); g.connect(audioCtx.destination);
+    const t=audioCtx.currentTime;
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(gain,t+0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o.start(t); o.stop(t+dur+0.03);
+  });
+}
+
+// ---------- Music theory (key-agnostic) ----------
+const NOTE_TO_PC = {
+  C:0,'C#':1,Db:1,D:2,'D#':3,Eb:3,E:4,F:5,'F#':6,Gb:6,G:7,'G#':8,Ab:8,A:9,'A#':10,Bb:10,B:11
+};
+const PC_TO_NAME = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const PC_TO_FLAT = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
+
+// a dominant blues chord's root pitch class, e.g. 'Bb7' -> 10
+function chordRootPc(chord){
+  const m = chord.match(/^([A-G][#b]?)/);
+  return m ? (NOTE_TO_PC[m[1]] ?? 0) : 0;
+}
+// minor blues scale pitch classes for any dominant chord: 1 b3 4 b5 5 b7
+function bluesPcs(chord){
+  const r = chordRootPc(chord);
+  return [0,3,5,6,7,10].map(x => (r + x) % 12);
+}
+function chordRootMidi(chord){ return 60 + chordRootPc(chord); } // root in octave 4
+function chordToneMidis(chord){
+  const r = chordRootMidi(chord);
+  return [0,4,7,10].map(x => r + x);
+}
+function noteToDegree(midi, chord){
+  return bluesPcs(chord).indexOf(((midi%12)+12)%12); // -1 if not in the scale
+}
+
+// Keys are ordered around the circle of fourths, so moving through the list is
+// a smooth, musical key change: C -> F -> Bb -> Eb -> Ab -> Db -> F# -> B -> E -> A -> D -> G -> C
+const BLUES_KEYS = [
+  { name:'C',  flats:true  },
+  { name:'F',  flats:true  },
+  { name:'Bb', flats:true  },
+  { name:'Eb', flats:true  },
+  { name:'Ab', flats:true  },
+  { name:'Db', flats:true  },
+  { name:'F#', flats:false },
+  { name:'B',  flats:false },
+  { name:'E',  flats:false },
+  { name:'A',  flats:false },
+  { name:'D',  flats:false },
+  { name:'G',  flats:false },
+];
+function pcName(pc, flats){
+  pc = ((pc%12)+12)%12;
+  return (flats ? PC_TO_FLAT : PC_TO_NAME)[pc];
+}
+function makeBluesProgression(key){
+  const root = NOTE_TO_PC[key.name];
+  const I  = pcName(root,   key.flats)+'7';
+  const IV = pcName(root+5, key.flats)+'7';
+  const V  = pcName(root+7, key.flats)+'7';
+  return { name:key.name, flats:key.flats, chords:[I,I,I,I,IV,IV,I,I,V,IV,I,V] };
+}
+// configurable 12-bar blues progressions (round-robin rotated every 12,000 distance)
+const PROGRESSIONS = BLUES_KEYS.map(makeBluesProgression);
+const PROG_ROTATE_DISTANCE = 12000; // schedule the next key after this much distance
+function currentProg(){ return (PROGRESSIONS[state.progIndex] || PROGRESSIONS[0]).chords; }
+function currentKeyObj(){ return PROGRESSIONS[state.progIndex] || PROGRESSIONS[0]; }
+function currentKeyRootPc(){ return chordRootPc(currentKeyObj().name); }
+
+// licks as scale-degree sequences — short, easy motifs (repeats allowed)
+// 0=root, 1=b3, 2=4, 3=b5, 4=5, 5=b7
+const LICKS = [
+  [0,2,2,0],[0,1,0],[0,2,0],[3,2,0],[0,0,2],[2,2,0],[0,2],[0,0],
+];
+// per-pitch-class cooldown so spamming one note stops adding speed
+const NOTE_COOLDOWN = 0.85; // seconds
+const LICK_COOLDOWN = 1.0;  // seconds (shorter so licks can be repeated)
+
+// ---------- Game state ----------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let W,H;
+function resize(){ W=canvas.width=window.innerWidth; H=canvas.height=window.innerHeight; }
+resize(); window.addEventListener('resize',resize);
+
+const state = {
+  running:false, gameOver:false, win:false,
+  distance:0, speed:0, maxSpeed:540, baseSpeed:70, decay:24,
+  health:100, maxHealth:100, curbTimer:0,
+  combo:0, score:0,
+  carX:0, carVX:0,
+  obstacles:[], particles:[], floatTexts:[],
+  pursuerGap:260,
+  songStart:0, currentBar:0, currentChord:'C7',
+  tempo:132, backingType:'full',
+  progIndex:0, progRotation:true, distanceSegment:0, pendingProg:null, currentKey:'C',
+  rotationKeys:PROGRESSIONS.map((_,i)=>i), // keys selected for round-robin
+  barStart:0, barDuration:240/132, totalBars:0, round:1,
+  lastBeatInBar:-1, lastEighthInBar:-1,
+  lastChordBar:-1,
+  recentNotes:[], // midi values
+  recentDegrees:[], // scale degrees
+  noteCooldowns:{}, // pitch class -> last credited time
+  lastPc:null, streak:0, // consecutive same-note tracking for cooldown
+  lickCooldown:0,
+  practiceDegrees:[], practiceLickFlash:0, practiceLickIndex:-1,
+  flash:0, flashColor:'#fff',
+  chordFlash:0, chordFlashChord:'',
+  shake:0,
+  keysDown:{},
+  steerBias:0,
+  micMode:false,
+  detectedMidi:null, detectedFrames:0, lastRegisteredMidi:null, lastRegisteredTime:0, silenceTime:0,
+};
+
+// ---------- Input: keyboard ----------
+const KEY_TO_MIDI = {
+  'KeyZ':60,'KeyS':61,'KeyX':62,'KeyD':63,'KeyC':64,'KeyV':65,'KeyG':66,'KeyB':67,'KeyH':68,'KeyN':69,'KeyJ':70,'KeyM':71,
+  'KeyQ':72,'Digit2':73,'KeyW':74,'Digit3':75,'KeyE':76,'KeyR':77,'Digit5':78,'KeyT':79,'Digit6':80,'KeyY':81,'Digit7':82,'KeyU':83,
+};
+window.addEventListener('keydown', e=>{
+  if(!state.running && !state.gameOver) return;
+  if(state.gameOver && e.code==='Enter'){ location.reload(); return; }
+  if(KEY_TO_MIDI[e.code]!==undefined){
+    e.preventDefault();
+    if(!state.keysDown[e.code]){
+      state.keysDown[e.code]=true;
+      handleNote(KEY_TO_MIDI[e.code], 'kb');
+    }
+    return;
+  }
+  state.keysDown[e.code]=true;
+});
+window.addEventListener('keyup', e=>{
+  state.keysDown[e.code]=false;
+});
+
+// ---------- Note handling ----------
+function handleNote(midi, source){
+  if(state.gameOver){ practiceNote(midi); return; } // practice mode, no progress recorded
+  if(!state.running) return;
+  const deg = noteToDegree(midi, state.currentChord);
+  const valid = deg !== -1;
+  const now = performance.now()/1000;
+  const pc = midi % 12;
+
+  // register-based steering only responds to notes in the current scale
+  if(valid){
+    const rel = Math.max(-1, Math.min(1, (midi - 71.5) / 11.5));
+    state.steerBias = state.steerBias * 0.55 + rel * 0.45;
+    state.steerBias = Math.max(-1, Math.min(1, state.steerBias));
+  }
+
+  // track consecutive repetition of the same pitch class
+  if(pc === state.lastPc) state.streak++;
+  else { state.lastPc = pc; state.streak = 1; }
+
+  // cooldown only kicks in AFTER the same note is played 4 times in a row.
+  // (first 4 consecutive hits always count; a different note resets the streak)
+  const lastUsed = state.noteCooldowns[pc];
+  const cooling = valid && state.streak > 4 && lastUsed !== undefined && (now - lastUsed) < NOTE_COOLDOWN;
+
+  // play sound (wrong notes get a duller tone)
+  playNote(midi, 0.22, valid?'triangle':'square', valid?0.18:0.12);
+  // visual feedback
+  spawnNoteParticle(midi, valid ? (cooling?'cool':'good') : 'bad');
+
+  // lick tracking (valid notes build the chain)
+  state.recentNotes.push(midi);
+  if(state.recentNotes.length>12) state.recentNotes.shift();
+  if(valid){
+    state.recentDegrees.push(deg);
+    if(state.recentDegrees.length>12) state.recentDegrees.shift();
+  } else {
+    state.recentDegrees=[];
+  }
+
+  if(!valid){
+    state.speed = Math.max(0, state.speed - 12);
+    state.combo=0;
+    state.flash=0.15; state.flashColor='#f44';
+    playWrong();
+    state.shake=6;
+  } else if(cooling){
+    // note is over-used: no speed (and no combo) until it cools down
+    state.flash=0.08; state.flashColor='#888';
+    state.score += 1;
+    checkLicks(now);
+  } else {
+    state.noteCooldowns[pc] = now;
+    state.speed = Math.min(state.maxSpeed, state.speed + 30 + state.combo*0.9);
+    state.combo++;
+    state.score += 10*state.combo;
+    state.flash = 0.15; state.flashColor='#4f4';
+    checkLicks(now);
+  }
+  updateHUD();
+}
+
+function checkLicks(now){
+  if(now === undefined) now = performance.now()/1000;
+  if(now - state.lickCooldown < LICK_COOLDOWN) return;
+  const rd = state.recentDegrees;
+  for(const lick of LICKS){
+    if(rd.length >= lick.length){
+      const tail = rd.slice(rd.length-lick.length);
+      if(tail.every((v,i)=>v===lick[i])){
+        // trigger
+        state.lickCooldown = now;
+        state.speed = Math.min(state.maxSpeed, state.speed + 70);
+        state.score += 250;
+        state.combo += 5;
+        state.health = Math.min(state.maxHealth, state.health + 18);
+        state.flash=0.4; state.flashColor='#ff0';
+        spawnFloat(W/2 + state.carX, H*0.72 - 50, 'LICK! +18 HP', '#6f6');
+        showMsg('LICK! +250', '#6f6');
+        playLick();
+        state.recentDegrees = [];
+        state.recentNotes = [];
+        return;
+      }
+    }
+  }
+}
+
+// ---------- Practice mode (after busted) ----------
+function practiceNote(midi){
+  const deg = noteToDegree(midi, state.currentChord);
+  const valid = deg !== -1;
+  playNote(midi, 0.25, valid?'triangle':'square', valid?0.18:0.10);
+  spawnNoteParticle(midi, valid?'good':'bad');
+  if(!valid){ state.practiceDegrees = []; return; }
+  if(!state.practiceDegrees) state.practiceDegrees = [];
+  state.practiceDegrees.push(deg);
+  if(state.practiceDegrees.length > 12) state.practiceDegrees.shift();
+  const now = performance.now()/1000;
+  for(let li=0; li<LICKS.length; li++){
+    const lick = LICKS[li];
+    if(state.practiceDegrees.length >= lick.length){
+      const tail = state.practiceDegrees.slice(-lick.length);
+      if(tail.every((v,i)=>v===lick[i])){
+        state.practiceDegrees = [];
+        state.practiceLickFlash = 0.9;
+        state.practiceLickIndex = li;
+        spawnFloat(W/2, H*0.58, '✓ LICK!', '#6f6');
+        if(now - state.lickCooldown > LICK_COOLDOWN){ state.lickCooldown = now; playLick(); }
+        break;
+      }
+    }
+  }
+}
+
+// ---------- Particles ----------
+function spawnNoteParticle(midi, mode){
+  mode = mode || (noteToDegree(midi,state.currentChord)!==-1 ? 'good':'bad');
+  const kr = keyRect(midi);
+  const x = kr ? kr.x+kr.w/2 : W/2;
+  const y = H - 60;
+  const col = mode==='good' ? '#4f4' : mode==='cool' ? '#999' : '#f44';
+  const flats = currentKeyObj().flats;
+  const text = mode==='cool' ? midiToName(midi, flats)+' ▁' : midiToName(midi, flats);
+  state.particles.push({x,y,vy:-120, life:0.8, color: col, text});
+}
+function spawnFloat(x, y, text, color){
+  state.particles.push({x, y, vy:-70, life:0.9, color: color||'#fff', text});
+}
+function midiToName(m, flats){
+  const names = flats ? PC_TO_FLAT : PC_TO_NAME;
+  return names[((m%12)+12)%12] + (Math.floor(m/12)-1);
+}
+
+// ---------- Piano layout ----------
+function isBlack(midi){ return [1,3,6,8,10].includes(midi%12); }
+let pianoKeys=[]; // {midi, x, w, black}
+function buildPiano(){
+  pianoKeys=[];
+  const minM=60, maxM=83;
+  const whites=[]; for(let m=minM;m<=maxM;m++) if(!isBlack(m)) whites.push(m);
+  const pianoW = Math.min(W*0.9, 900);
+  const whiteW = pianoW/whites.length;
+  const startX = (W-pianoW)/2;
+  const blackW = whiteW*0.6;
+  // whites
+  whites.forEach((m,i)=>{
+    pianoKeys.push({midi:m, x:startX+i*whiteW, w:whiteW, h:90, black:false});
+  });
+  // blacks
+  for(let m=minM;m<=maxM;m++){
+    if(isBlack(m)){
+      // find lower white index
+      let lowerWhite = m-1; while(isBlack(lowerWhite)) lowerWhite--;
+      const idx = whites.indexOf(lowerWhite);
+      const x = startX + (idx+1)*whiteW - blackW/2;
+      pianoKeys.push({midi:m, x, w:blackW, h:56, black:true});
+    }
+  }
+}
+function keyRect(midi){
+  return pianoKeys.find(k=>k.midi===midi) || null;
+}
+
+// ---------- Pitch detection (mic) ----------
+let micStream=null, analyser=null, micData=null;
+async function startMic(){
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({audio:true});
+    initAudio();
+    const src = audioCtx.createMediaStreamSource(micStream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 4096;
+    analyser.smoothingTimeConstant = 0.1;
+    src.connect(analyser);
+    micData = new Float32Array(analyser.fftSize);
+    state.micMode = true;
+    return true;
+  } catch(e){
+    alert('Microphone access denied or unavailable: '+e.message);
+    state.micMode=false;
+    return false;
+  }
+}
+function freqToMidi(f){ return 12*Math.log2(f/440)+69; }
+function autoCorrelate(buf, sr){
+  let rms=0; for(let i=0;i<buf.length;i++) rms+=buf[i]*buf[i]; rms=Math.sqrt(rms/buf.length);
+  if(rms<0.012) return -1;
+  let r1=0,r2=buf.length-1; const th=0.2;
+  for(let i=0;i<buf.length/2;i++){ if(Math.abs(buf[i])<th){ r1=i; break;} }
+  for(let i=1;i<buf.length/2;i++){ if(Math.abs(buf[buf.length-i])<th){ r2=buf.length-i; break;} }
+  const b2=buf.slice(r1,r2); const size=b2.length;
+  const c=new Array(size).fill(0);
+  for(let i=0;i<size;i++) for(let j=0;j<size-i;j++) c[i]+=b2[j]*b2[j+i];
+  let d=0; while(d<size-1 && c[d]>c[d+1]) d++;
+  let maxv=-1,maxp=-1;
+  for(let i=d;i<size;i++){ if(c[i]>maxv){ maxv=c[i]; maxp=i;} }
+  if(maxp<=0) return -1;
+  let T0=maxp;
+  if(T0>0 && T0<size-1){
+    const x1=c[T0-1],x2=c[T0],x3=c[T0+1];
+    const a=(x1+x3-2*x2)/2; const b=(x3-x1)/2;
+    if(a!==0) T0=T0-b/(2*a);
+  }
+  if(T0<=0) return -1;
+  const freq=sr/T0;
+  if(freq<60 || freq>1400) return -1;
+  return freq;
+}
+function micTick(){
+  if(!analyser) return;
+  if(!state.running && !state.gameOver) return;
+  if(state.gameOver && !state.micMode) return;
+  analyser.getFloatTimeDomainData(micData);
+  const freq = autoCorrelate(micData, audioCtx.sampleRate);
+  const now = performance.now()/1000;
+  let midi = null;
+  if(freq>0){
+    midi = Math.round(freqToMidi(freq));
+    // clamp to our range
+    if(midi<48 || midi>84) midi=null;
+  }
+  // update detectedMidi with smoothing
+  if(midi===state.detectedMidi){ state.detectedFrames++; }
+  else { state.detectedMidi=midi; state.detectedFrames=1; }
+  // silence handling
+  if(midi===null){ state.silenceTime += 0.03; if(state.silenceTime>0.12) state.lastRegisteredMidi=null; }
+  else state.silenceTime=0;
+
+  const detEl=document.getElementById('detected');
+  if(midi!==null){
+    detEl.textContent = 'Detected: '+midiToName(midi, currentKeyObj().flats)+(noteToDegree(midi,state.currentChord)!==-1?'  ✓':'  ✗');
+    detEl.style.color = noteToDegree(midi,state.currentChord)!==-1?'#7f7':'#f77';
+  } else {
+    detEl.textContent = 'Listening…';
+    detEl.style.color='#aaa';
+  }
+
+  // onset registration
+  if(midi!==null && state.detectedFrames>=4 && midi!==state.lastRegisteredMidi && (now-state.lastRegisteredTime)>0.09){
+    state.lastRegisteredMidi=midi;
+    state.lastRegisteredTime=now;
+    handleNote(midi,'mic');
+  }
+  micTickTimer = setTimeout(micTick, 30);
+}
+
+// ---------- Backing band patterns ----------
+function onBeat(beat){
+  if(!audioCtx) return;
+  const chord = state.currentChord;
+  const root = chordRootMidi(chord);
+  const type = state.backingType;
+  if(type==='off'){ return; }
+  if(type==='chords'){
+    if(beat===0) playBass(root-12, 0.5, 0.10);
+    if(beat===1 || beat===3) stabChord(chord, 0.18, 0.05);
+  } else if(type==='boogie'){
+    if(beat===1 || beat===3) stabChord(chord, 0.15, 0.05);
+  } else { // full band
+    if(beat===0 || beat===2) playBass(root-12 + (beat===2?7:0), 0.34, 0.13);
+    if(beat===1 || beat===3){ playSnare(0.05); stabChord(chord, 0.14, 0.05); }
+  }
+  // snare pickup on the last bar before a scheduled key change
+  if(state.pendingProg != null && state.currentBar === 11 && beat === 3){
+    setTimeout(()=>playSnare(0.045), 0);
+    setTimeout(()=>playSnare(0.050), 90);
+    setTimeout(()=>playSnare(0.055), 180);
+  }
+}
+function onEighth(e){
+  if(!audioCtx) return;
+  const chord = state.currentChord;
+  const root = chordRootMidi(chord);
+  const type = state.backingType;
+  if(type==='boogie'){
+    const pat = [0,4,7,9,10,9,7,4];
+    playBass(root-12 + pat[e%8], 0.16, 0.11);
+    playHat(0.02);
+  } else if(type==='full'){
+    playHat(0.024);
+  } else if(type==='chords'){
+    if(e%2===1) playHat(0.014);
+  }
+}
+
+// ---------- Obstacles ----------
+function spawnObstacle(){
+  const laneHalf = (Math.min(W*0.6,400))/2 - 30;
+  const x = (Math.random()*2-1)*laneHalf*0.8;
+  const type = Math.random()<0.6?'car':'barrier';
+  state.obstacles.push({x, y:-60, type, w: type==='car'?34:40, h: type==='car'?52:28, speed:0, passed:false});
+}
+let obstacleTimer=0, obstacleInterval=1.6;
+
+function update(dt){
+  if(!state.running && !state.gameOver) return;
+  // ---- song timing driven by the audio clock so tempo changes stay in sync ----
+  const nowT = audioCtx.currentTime;
+  let guard = 0;
+  while(nowT - state.barStart >= state.barDuration && guard++ < 8){
+    state.barStart += state.barDuration;
+    state.totalBars++;
+    state.round = Math.floor(state.totalBars / 12) + 1;
+    // speed up slightly every 4 complete 12-bar rounds (48 bars)
+    if(state.totalBars % 48 === 0) state.tempo += 4;
+    state.barDuration = 240 / state.tempo;
+    const barInForm = state.totalBars % 12;
+    // key changes always land on the downbeat of a new 12-bar chorus,
+    // never in the middle of the form
+    if(barInForm === 0 && state.pendingProg != null){
+      state.progIndex = state.pendingProg;
+      state.pendingProg = null;
+      showMsg('KEY OF '+PROGRESSIONS[state.progIndex].name, '#7cf');
+    }
+    state.currentBar = barInForm;
+    const prevChord = state.currentChord;
+    let nextChord = currentProg()[state.currentBar] || 'C7';
+    // On the last bar before a scheduled key change, play the V7 of the NEW
+    // key as a pivot chord, so the new chorus resolves into its tonic naturally.
+    if(barInForm === 11 && state.pendingProg != null){
+      nextChord = PROGRESSIONS[state.pendingProg].chords[8] || nextChord;
+    }
+    state.currentChord = nextChord;
+    // sustained chord pad for the new bar, sized to the bar length
+    if(state.backingType !== 'off'){
+      playChord(chordToneMidis(state.currentChord), Math.max(0.6, state.barDuration*0.92));
+    }
+    state.lastChordBar = state.currentBar;
+    buildPiano();
+    state.lastBeatInBar = -1;
+    state.lastEighthInBar = -1;
+    // big flash over the road whenever the chord (and therefore scale) changes
+    if(state.currentChord !== prevChord){
+      state.chordFlash = 1.0;
+      state.chordFlashChord = state.currentChord;
+    }
+  }
+  // per-beat and per-eighth backing band
+  const elapsedBar = nowT - state.barStart;
+  if(elapsedBar >= 0){
+    const beatInBar = Math.floor(elapsedBar / (state.barDuration/4));
+    if(beatInBar !== state.lastBeatInBar && beatInBar < 4){
+      state.lastBeatInBar = beatInBar;
+      onBeat(beatInBar);
+    }
+    const eighthInBar = Math.floor(elapsedBar / (state.barDuration/8));
+    if(eighthInBar !== state.lastEighthInBar && eighthInBar < 8){
+      state.lastEighthInBar = eighthInBar;
+      onEighth(eighthInBar);
+    }
+  }
+  // chord-change flash fade
+  if(state.chordFlash > 0) state.chordFlash = Math.max(0, state.chordFlash - dt*0.85);
+  // once busted we keep the blues running so the player can practise licks,
+  // but the car and all progress are frozen
+  if(state.gameOver){
+    if(state.practiceLickFlash > 0) state.practiceLickFlash = Math.max(0, state.practiceLickFlash - dt);
+    updateHUD();
+    return;
+  }
+  // speed decay
+  state.speed = Math.max(0, state.speed - state.decay*dt);
+  // steering: the register balance eases back toward center when you stop playing
+  state.steerBias *= Math.exp(-dt/1.6);
+  state.carX += state.steerBias * 130 * dt;
+  const roadHalf = (Math.min(W*0.6,400))/2 - 24;
+  state.carX = Math.max(-roadHalf, Math.min(roadHalf, state.carX));
+  // curb damage: riding the edge of the road hurts
+  const onCurb = Math.abs(state.carX) > roadHalf - 9;
+  if(onCurb){
+    state.health = Math.max(0, state.health - 14*dt);
+    state.speed = Math.max(0, state.speed - 22*dt);
+    state.curbTimer -= dt;
+    if(state.curbTimer <= 0){
+      state.curbTimer = 0.1;
+      const cx = W/2 + state.carX;
+      spawnFloat(cx + (state.carX>0?18:-18), H*0.72 + (Math.random()*20-10), '✦', '#f90');
+    }
+    if(state.health <= 0){ endGame(false); return; }
+  }
+  // distance
+  state.distance += state.speed * dt;
+  // schedule the next key every 12,000 distance. It only takes effect at the
+  // top of the next 12-bar chorus, so the form is never interrupted mid-way.
+  const seg = Math.floor(state.distance / PROG_ROTATE_DISTANCE);
+  if(seg !== state.distanceSegment){
+    state.distanceSegment = seg;
+    if(state.progRotation){
+      const keys = (state.rotationKeys && state.rotationKeys.length)
+        ? state.rotationKeys
+        : PROGRESSIONS.map((_,i)=>i);
+      if(keys.length > 1 && state.pendingProg == null){
+        const pos = keys.indexOf(state.progIndex);
+        const next = keys[(pos >= 0 ? pos+1 : 0) % keys.length];
+        if(next !== state.progIndex){
+          state.pendingProg = next;
+          showMsg('KEY CHANGE → '+PROGRESSIONS[next].name, '#7cf');
+          spawnFloat(W/2, H*0.46, 'next chorus → '+PROGRESSIONS[next].name, '#7cf');
+        }
+      }
+    }
+  }
+  // obstacles (density ramps up slowly with rounds)
+  obstacleTimer += dt;
+  if(obstacleTimer > obstacleInterval){
+    obstacleTimer=0;
+    spawnObstacle();
+    obstacleInterval = Math.max(0.85, 1.9 - state.round*0.05) + Math.random()*0.6;
+  }
+  const obsSpeed = state.speed*0.55 + 30;
+  for(const o of state.obstacles){ o.y += obsSpeed*dt; }
+  // collision
+  const carScreenX = W/2 + state.carX;
+  const carScreenY = H*0.72;
+  const carW=34, carH=56;
+  for(const o of state.obstacles){
+    if(o.passed) continue;
+    const ox = W/2 + o.x;
+    const oy = o.y;
+    if(Math.abs(ox-carScreenX) < (carW+o.w)/2 - 6 && Math.abs(oy-carScreenY) < (carH+o.h)/2 - 6){
+      // collision: damage + lose speed
+      o.passed=true;
+      state.speed = Math.max(0, state.speed*0.55);
+      state.combo=0;
+      state.health = Math.max(0, state.health - 22);
+      state.flash=0.2; state.flashColor='#f80';
+      state.shake=9;
+      playWrong();
+      spawnFloat(W/2 + state.carX, H*0.72 - 40, '-22 HP', '#f44');
+      if(state.health <= 0){ endGame(false); return; }
+    }
+    if(o.y > H+60) o.passed=true;
+  }
+  state.obstacles = state.obstacles.filter(o=>o.y < H+80 && !o.passed);
+  // pursuer
+  const pursuerSpeed = state.baseSpeed*0.62;
+  state.pursuerGap += (state.speed - pursuerSpeed)*dt;
+  state.pursuerGap = Math.max(0, Math.min(600, state.pursuerGap));
+  if(state.pursuerGap <= 0){
+    endGame(false);
+  }
+  // particles
+  for(const p of state.particles){ p.y+=p.vy*dt; p.life-=dt; p.vy*=0.98; }
+  state.particles = state.particles.filter(p=>p.life>0);
+  for(const t of state.floatTexts){ t.y+=t.vy*dt; t.life-=dt; }
+  state.floatTexts = state.floatTexts.filter(t=>t.life>0);
+  // flash decay
+  if(state.flash>0) state.flash=Math.max(0,state.flash-dt);
+  if(state.shake>0) state.shake=Math.max(0,state.shake-dt*20);
+  updateHUD();
+}
+
+function endGame(win){
+  state.gameOver=true; state.running=false;
+  showMsg(win?'YOU ESCAPED!':'BUSTED!', '#f66');
+  // keep the mic loop alive so the player can practise licks
+  const rb = document.getElementById('restartBtn');
+  if(rb) rb.style.display='block';
+}
+
+let micTickTimer=null;
+function startMicLoop(){ micTickTimer=setTimeout(micTick,30); }
+
+// ---------- Rendering ----------
+function draw(){
+  ctx.save();
+  if(state.shake>0){ ctx.translate((Math.random()-0.5)*state.shake, (Math.random()-0.5)*state.shake); }
+  // background
+  const grad = ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,'#0a0a18'); grad.addColorStop(1,'#1a1a2e');
+  ctx.fillStyle=grad; ctx.fillRect(0,0,W,H);
+
+  // road
+  const roadW = Math.min(W*0.6,400);
+  const roadLeft = (W-roadW)/2;
+  const roadRight = roadLeft+roadW;
+  ctx.fillStyle='#2a2a2a';
+  ctx.fillRect(roadLeft,0,roadW,H);
+  // roadside
+  ctx.fillStyle='#1a3a1a';
+  ctx.fillRect(0,0,roadLeft,H);
+  ctx.fillRect(roadRight,0,W-roadRight,H);
+  // lane markings (scrolling)
+  ctx.strokeStyle='#ffcc00'; ctx.lineWidth=3; ctx.setLineDash([30,30]);
+  const scroll = (state.distance*0.5) % 60;
+  ctx.lineDashOffset = -scroll;
+  ctx.beginPath();
+  ctx.moveTo(W/2, -60+scroll); ctx.lineTo(W/2, H+60);
+  ctx.stroke();
+  // edge lines
+  ctx.setLineDash([]);
+  ctx.strokeStyle='#fff'; ctx.lineWidth=4;
+  ctx.beginPath(); ctx.moveTo(roadLeft,0); ctx.lineTo(roadLeft,H); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(roadRight,0); ctx.lineTo(roadRight,H); ctx.stroke();
+
+  // buildings/parallax (simple)
+  ctx.fillStyle='#333';
+  for(let i=0;i<8;i++){
+    const by = ((i*120 + state.distance*0.3) % (H+100)) - 50;
+    ctx.fillRect(roadLeft-60, by, 50, 80);
+    ctx.fillRect(roadRight+10, by+40, 50, 80);
+  }
+
+  // obstacles
+  for(const o of state.obstacles){
+    const ox = W/2 + o.x;
+    if(o.type==='car'){
+      // red car
+      ctx.fillStyle='#c22';
+      ctx.fillRect(ox-o.w/2, o.y-o.h/2, o.w, o.h);
+      ctx.fillStyle='#ff8888';
+      ctx.fillRect(ox-o.w/2+4, o.y-o.h/2+6, o.w-8, 10);
+      ctx.fillStyle='#222';
+      ctx.fillRect(ox-o.w/2+2, o.y+o.h/2-8, 8,8);
+      ctx.fillRect(ox+o.w/2-10, o.y+o.h/2-8, 8,8);
+    } else {
+      ctx.fillStyle='#888';
+      ctx.fillRect(ox-o.w/2, o.y-o.h/2, o.w, o.h);
+      ctx.fillStyle='#ff0';
+      ctx.fillRect(ox-o.w/2+4, o.y-o.h/2+4, o.w-8, 4);
+    }
+  }
+
+  // pursuer
+  const pursuerY = (H*0.72) + Math.max(0,state.pursuerGap)*0.6;
+  if(pursuerY < H+40){
+    // red police car pursuing (flashing lights)
+    const px = W/2 + state.carX*0.3;
+    ctx.fillStyle='#900';
+    ctx.fillRect(px-17, pursuerY-26, 34, 52);
+    ctx.fillStyle = (Math.floor(performance.now()/200)%2)?'#f00':'#00f';
+    ctx.fillRect(px-14, pursuerY-30, 12, 6);
+    ctx.fillStyle = (Math.floor(performance.now()/200)%2)?'#00f':'#f00';
+    ctx.fillRect(px+2, pursuerY-30, 12, 6);
+  }
+
+  // player car (tilts into turns based on register steering)
+  const carX = W/2 + state.carX;
+  const carY = H*0.72;
+  // shadow
+  ctx.fillStyle='rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.ellipse(carX, carY+30, 22, 8, 0, 0, Math.PI*2); ctx.fill();
+  ctx.save();
+  ctx.translate(carX, carY);
+  ctx.rotate(state.steerBias*0.16);
+  // body (police blue/white)
+  ctx.fillStyle='#1a3a8a';
+  ctx.fillRect(-17, -28, 34, 56);
+  ctx.fillStyle='#e8e8e8';
+  ctx.fillRect(-13, -20, 26, 22);
+  // windshield
+  ctx.fillStyle='#88ccff';
+  ctx.fillRect(-11, -18, 22, 12);
+  // light bar
+  ctx.fillStyle = (Math.floor(performance.now()/150)%2)?'#f00':'#00f';
+  ctx.fillRect(-14, -30, 12, 6);
+  ctx.fillStyle = (Math.floor(performance.now()/150)%2)?'#00f':'#f00';
+  ctx.fillRect(2, -30, 12, 6);
+  // wheels
+  ctx.fillStyle='#111';
+  ctx.fillRect(-20, -20, 6, 14);
+  ctx.fillRect(14, -20, 6, 14);
+  ctx.fillRect(-20, 8, 6, 14);
+  ctx.fillRect(14, 8, 6, 14);
+  ctx.restore();
+
+  // chord-change flash banner over the road
+  if(state.chordFlash > 0){
+    const a = state.chordFlash;
+    const chord = state.chordFlashChord;
+    // colour by chord function in the current key: I blue, IV amber, V violet
+    const diff = ((chordRootPc(chord) - currentKeyRootPc()) % 12 + 12) % 12;
+    const col = diff === 0 ? '#4af' : diff === 5 ? '#fa4' : diff === 7 ? '#c8f' : '#9cf';
+    const bandY = H*0.34;
+    ctx.save();
+    // road-wide tinted band
+    ctx.globalAlpha = a*0.45;
+    ctx.fillStyle = col;
+    ctx.fillRect(roadLeft, bandY-55, roadW, 110);
+    // big chord name, grows slightly as it fades
+    ctx.globalAlpha = Math.min(1, a*1.4);
+    const grow = 0.75 + (1-a)*0.55;
+    ctx.translate(W/2, bandY);
+    ctx.scale(grow, grow);
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    ctx.font='bold 84px monospace';
+    ctx.fillStyle = col;
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 34;
+    ctx.fillText(chord, 0, -6);
+    ctx.shadowBlur = 0;
+    ctx.font='bold 18px monospace';
+    ctx.fillStyle='rgba(255,255,255,0.9)';
+    ctx.fillText('CHORD CHANGE  ·  NEW SCALE', 0, 44);
+    ctx.restore();
+  }
+
+  // flash overlay
+  if(state.flash>0){
+    ctx.globalAlpha = state.flash*1.5;
+    ctx.fillStyle = state.flashColor;
+    ctx.fillRect(0,0,W,H);
+    ctx.globalAlpha=1;
+  }
+
+  // particles
+  for(const p of state.particles){
+    ctx.globalAlpha = Math.max(0,p.life);
+    ctx.fillStyle = p.color;
+    ctx.font='bold 16px monospace';
+    ctx.textAlign='center';
+    ctx.fillText(p.text, p.x, p.y);
+    ctx.globalAlpha=1;
+  }
+
+  // float texts
+  for(const t of state.floatTexts){
+    ctx.globalAlpha = Math.max(0,t.life);
+    ctx.fillStyle = t.color;
+    ctx.font='bold 28px monospace';
+    ctx.textAlign='center';
+    ctx.fillText(t.text, W/2, t.y);
+    ctx.globalAlpha=1;
+  }
+
+  // HUD health + speed bars
+  const barW = 200;
+  const hp = Math.max(0, state.health) / state.maxHealth;
+  ctx.fillStyle='rgba(0,0,0,0.6)';
+  ctx.fillRect(10, H-46, barW, 16);
+  ctx.fillStyle = hp>0.5 ? '#3d3' : hp>0.25 ? '#dd3' : '#d33';
+  ctx.fillRect(10, H-46, barW*hp, 16);
+  ctx.fillStyle='#fff';
+  ctx.font='bold 11px monospace';
+  ctx.textAlign='left';
+  ctx.fillText('HEALTH '+Math.round(state.health), 15, H-34);
+  ctx.fillStyle='rgba(0,0,0,0.5)';
+  ctx.fillRect(10, H-24, barW, 12);
+  ctx.fillStyle='#4af';
+  ctx.fillRect(10, H-24, barW*(state.speed/state.maxSpeed), 12);
+
+  ctx.restore();
+
+  // piano (not shaken)
+  drawPiano();
+  drawLickPanel();
+  drawPracticeBanner();
+}
+
+function drawPracticeBanner(){
+  if(!state.gameOver) return;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,0.5)';
+  ctx.fillRect(0, H*0.14, W, 34);
+  ctx.fillStyle='#fc6';
+  ctx.font='bold 16px monospace';
+  ctx.textAlign='center';
+  ctx.fillText('PRACTICE MODE — play licks freely · no progress recorded · press Enter to restart', W/2, H*0.14+22);
+  ctx.restore();
+}
+
+// panel on the right of the road listing the bonus licks (in the current scale)
+function drawLickPanel(){
+  const roadW = Math.min(W*0.6,400);
+  const roadRight = (W-roadW)/2 + roadW;
+  const x0 = roadRight + 16;
+  const availW = W - x0 - 12;
+  if(availW < 108) return;
+  const panelW = Math.min(availW, 220);
+  const lineH = 25;
+  const rows = LICKS.length;
+  const top = Math.max(70, H*0.52 - (rows*lineH)/2);
+  const cooling = (performance.now()/1000 - state.lickCooldown) < LICK_COOLDOWN;
+  const pcs = bluesPcs(state.currentChord);
+  const keyFlats = currentKeyObj().flats;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(x0, top-34, panelW, rows*lineH + 50);
+  ctx.strokeStyle = 'rgba(255,255,0,0.25)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x0, top-34, panelW, rows*lineH + 50);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = cooling ? '#886' : '#ff0';
+  ctx.font = 'bold 13px monospace';
+  ctx.fillText('★ LICKS — bonus + heal', x0+10, top-15);
+
+  for(let i=0;i<rows;i++){
+    const lick = LICKS[i];
+    const y = top + 12 + i*lineH;
+    const label = lick.map(d => pcName(pcs[d], keyFlats)).join(' ');
+    if(state.practiceLickFlash > 0 && i === state.practiceLickIndex){
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(80,255,120,'+(0.35*state.practiceLickFlash).toFixed(2)+')';
+      ctx.fillRect(x0+4, y-14, panelW-8, lineH-4);
+    }
+    ctx.globalAlpha = cooling ? 0.4 : 1;
+    ctx.fillStyle = '#7df';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText('★', x0+9, y);
+    ctx.fillStyle = '#dff';
+    ctx.font = '12px monospace';
+    ctx.fillText(label, x0+25, y);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.font = '10px monospace';
+  ctx.fillText('in '+state.currentChord+' blues scale', x0+10, top + rows*lineH + 6);
+  if(cooling){
+    ctx.fillStyle = '#fa4';
+    ctx.fillText('cooling down…', x0+10, top + rows*lineH + 20);
+  }
+  ctx.restore();
+}
+
+function drawPiano(){
+  const pianoY = H-100;
+  // background
+  ctx.fillStyle='rgba(0,0,0,0.7)';
+  ctx.fillRect(0,pianoY-10,W,110);
+  ctx.fillStyle='rgba(255,255,255,0.45)';
+  ctx.font='11px monospace';
+  ctx.textAlign='left';
+  ctx.fillText('◀ LOW = steer LEFT', 12, pianoY-16);
+  ctx.textAlign='right';
+  ctx.fillText('steer RIGHT = HIGH ▶', W-12, pianoY-16);
+  const validPcs = bluesPcs(state.currentChord);
+  const keyFlats = currentKeyObj().flats;
+  const nowS = performance.now()/1000;
+  for(const k of pianoKeys){
+    const pc = k.midi%12;
+    const inScale = validPcs.includes(pc);
+    const pressed = state.detectedMidi===k.midi || state.keysDown && Object.keys(KEY_TO_MIDI).some(kk=>KEY_TO_MIDI[kk]===k.midi && state.keysDown[kk]);
+    const last = state.noteCooldowns[pc];
+    const cooling = inScale && pc===state.lastPc && state.streak>4 && last!==undefined && (nowS-last) < NOTE_COOLDOWN;
+    // base
+    if(k.black){
+      ctx.fillStyle = pressed?'#f80': (inScale?'#2a4a7a':'#111');
+    } else {
+      ctx.fillStyle = pressed?'#f80': (inScale?'#cfe':'#eee');
+    }
+    ctx.fillRect(k.x, pianoY, k.w-1, k.h);
+    ctx.strokeStyle='#000'; ctx.lineWidth=1; ctx.strokeRect(k.x,pianoY,k.w-1,k.h);
+    // dim keys that are cooling down after (over)use
+    if(cooling){
+      const remain = 1 - (nowS-last)/NOTE_COOLDOWN;
+      ctx.fillStyle='rgba(0,0,0,'+(0.4+0.4*remain).toFixed(2)+')';
+      ctx.fillRect(k.x, pianoY, k.w-1, k.h);
+      ctx.fillStyle='#f80';
+      ctx.fillRect(k.x, pianoY, (k.w-1)*remain, 4);
+    }
+    // label for scale notes
+    if(inScale && !k.black){
+      ctx.fillStyle='#1a3a8a';
+      ctx.font='10px monospace';
+      ctx.textAlign='center';
+      ctx.fillText(midiToName(k.midi, keyFlats), k.x+k.w/2, pianoY+k.h-6);
+    }
+  }
+}
+
+function showMsg(text, color='#ff0'){
+  const el=document.getElementById('msg');
+  el.textContent=text; el.style.color=color; el.classList.add('show');
+  state.floatTexts.push({text, y:H/2, vy:-40, life:1.2, color});
+  setTimeout(()=>el.classList.remove('show'), 900);
+}
+function updateHUD(){
+  document.getElementById('speed').textContent = Math.round(state.speed);
+  document.getElementById('chord').textContent = state.currentChord;
+  document.getElementById('bar').textContent = state.currentBar+1;
+  document.getElementById('score').textContent = state.score;
+  document.getElementById('combo').textContent = state.combo;
+  document.getElementById('dist').textContent = Math.round(state.distance);
+  document.getElementById('round').textContent = state.round;
+  document.getElementById('tempo').textContent = state.tempo;
+  const keyEl = document.getElementById('key');
+  const curKey = currentKeyObj().name;
+  state.currentKey = curKey;
+  if(state.pendingProg !== null && state.pendingProg !== undefined){
+    keyEl.textContent = curKey + ' → ' + PROGRESSIONS[state.pendingProg].name;
+    keyEl.style.color = '#7cf';
+  } else {
+    keyEl.textContent = curKey;
+    keyEl.style.color = '#ff0';
+  }
+  const st = state.steerBias;
+  const stEl = document.getElementById('steer');
+  if(st > 0.12){ stEl.textContent='RIGHT →'; stEl.style.color='#7cf'; }
+  else if(st < -0.12){ stEl.textContent='← LEFT'; stEl.style.color='#fc7'; }
+  else { stEl.textContent='center'; stEl.style.color='#aaa'; }
+  const keyFlats = currentKeyObj().flats;
+  document.getElementById('scaleInfo').textContent = 'Scale: '+bluesPcs(state.currentChord).map(pc=>pcName(pc, keyFlats)).join(' ')+'   (chord '+state.currentChord+')';
+}
+
+// ---------- Game loop ----------
+let lastTime=0;
+function loop(ts){
+  if(!lastTime) lastTime=ts;
+  const dt = Math.min(0.05, (ts-lastTime)/1000);
+  lastTime=ts;
+  if(state.running || state.gameOver) update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ---------- Start ----------
+async function startGame(useMic){
+  initAudio();
+  document.getElementById('overlay').style.display='none';
+  const rbEl = document.getElementById('restartBtn');
+  if(rbEl) rbEl.style.display='none';
+
+  // read start-screen settings
+  const tempoEl = document.getElementById('tempoRange');
+  const backingEl = document.getElementById('backingSel');
+  const progEl = document.getElementById('progSel');
+  state.tempo = Math.max(60, Math.min(200, parseInt(tempoEl.value,10) || 132));
+  state.backingType = backingEl.value || 'full';
+  const progVal = progEl ? progEl.value : 'rotate';
+  state.progRotation = (progVal === 'rotate');
+  // read which keys are enabled for round-robin
+  const chosenKeys = [];
+  for(let i=0;i<PROGRESSIONS.length;i++){
+    const cb = document.getElementById('rotKey'+i);
+    if(cb && cb.checked) chosenKeys.push(i);
+  }
+  state.rotationKeys = chosenKeys.length ? chosenKeys : PROGRESSIONS.map((_,i)=>i);
+  if(state.progRotation){
+    state.progIndex = state.rotationKeys[0];
+  } else {
+    state.progIndex = Math.max(0, Math.min(PROGRESSIONS.length-1, parseInt(progVal,10) || 0));
+  }
+  state.pendingProg = null;
+  state.distanceSegment = 0;
+
+  state.running=true; state.gameOver=false; state.win=false;
+  state.distance=0; state.speed=0; state.combo=0; state.score=0;
+  state.health=100; state.curbTimer=0;
+  state.carX=0; state.steerBias=0; state.obstacles=[]; state.particles=[]; state.floatTexts=[];
+  state.pursuerGap=260; state.currentBar=0; state.currentChord=currentProg()[0];
+  state.recentNotes=[]; state.recentDegrees=[]; state.flash=0; state.chordFlash=0; state.shake=0;
+  state.noteCooldowns={}; state.lastPc=null; state.streak=0; state.lickCooldown=0;
+  state.practiceDegrees=[]; state.practiceLickFlash=0; state.practiceLickIndex=-1;
+  state.totalBars=0; state.round=1;
+  state.barDuration = 240/state.tempo;
+  state.barStart = audioCtx.currentTime + 0.35;
+  state.lastBeatInBar = -1; state.lastEighthInBar = -1;
+  state.chordFlash = 1.0;
+  state.chordFlashChord = state.currentChord;
+  buildPiano();
+  if(useMic){
+    const ok = await startMic();
+    state.micMode=ok;
+    if(ok){ micTickTimer = setTimeout(()=>{ micTick(); }, 200); }
+  } else {
+    state.micMode=false;
+    document.getElementById('detected').textContent='Keyboard mode';
+  }
+  // play the opening chord pad just before the first bar
+  if(state.backingType !== 'off'){
+    setTimeout(()=>{ playChord(chordToneMidis(state.currentChord), Math.max(0.6, state.barDuration*0.92)); }, 200);
+  }
+  updateHUD();
+  lastTime=0; // the render loop is already running from startup
+}
+
+// live tempo readout on the start screen
+const tempoRangeEl = document.getElementById('tempoRange');
+const tempoValEl = document.getElementById('tempoVal');
+tempoRangeEl.addEventListener('input', ()=>{ tempoValEl.textContent = tempoRangeEl.value; });
+
+// dim the key picker when a fixed key is selected
+const progSelEl = document.getElementById('progSel');
+const keyChoicesEl = document.getElementById('keyChoices');
+function syncKeyChoices(){
+  if(!progSelEl || !keyChoicesEl) return;
+  const on = progSelEl.value === 'rotate';
+  keyChoicesEl.style.opacity = on ? '1' : '0.35';
+  keyChoicesEl.style.pointerEvents = on ? 'auto' : 'none';
+  keyChoicesEl.title = on ? '' : 'Only used in round-robin mode';
+}
+if(progSelEl) progSelEl.addEventListener('change', syncKeyChoices);
+syncKeyChoices();
+
+document.getElementById('btnMic').addEventListener('click', ()=>startGame(true));
+document.getElementById('btnKb').addEventListener('click', ()=>startGame(false));
+document.getElementById('restartBtn').addEventListener('click', ()=>location.reload());
+
+// initial
+buildPiano();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
