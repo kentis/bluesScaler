@@ -1,0 +1,34 @@
+name: Deploy via SCP
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    name: Deploy static files via SCP
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy via SCP
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.SCP_HOSTNAME || secrets.SCP_HOST }}
+          username: ${{ secrets.SCP_USERNAME || secrets.SCP_USER || 'root' }}
+          key: ${{ secrets.SCP_PRIVATE_KEY || secrets.SCP_KEY }}
+          passphrase: ${{ secrets.SCP_KEY_PASSPHRASE }}
+          port: ${{ secrets.SCP_PORT || '22' }}
+          source: index.html,howto.html,style.css,howto.css,js
+          target: ${{ secrets.SCP_PATH || secrets.SCP_TARGET }}
+
+# Required secrets (provide in GitHub repo settings):
+#   SCP_HOSTNAME   - host to connect to (hostname; SCP_HOST also works)
+#   SCP_USERNAME   - SSH user (SCP_USER also works; defaults to root if unset)
+#   SCP_PRIVATE_KEY - SSH private key contents (SCP_KEY also works)
+#   SCP_PATH       - remote destination directory (SCP_TARGET also works)
+# Optional secrets:
+#   SCP_PORT           - SSH port (defaults to 22)
+#   SCP_KEY_PASSPHRASE - passphrase for the private key, if any
